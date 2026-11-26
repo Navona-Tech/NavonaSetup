@@ -15,6 +15,7 @@ from typing import Any
 import argparse
 import getpass
 import shutil
+import subprocess
 from typing import Dict, List, Optional
 
 # Global scripts directory
@@ -144,6 +145,21 @@ def SetupSshKey(nv_configs: NvConfigs):
         exit(1)
 
 
+def EnsureCredentialHelper(nv_configs: NvConfigs):
+    """Make sure git uses the 'store' credential helper (so ~/.git-credentials is read).
+
+    Set it through the open GitConfigParser (not only via `git config`), otherwise the parser's
+    in-memory copy of ~/.gitconfig may later overwrite the helper line.
+    """
+    nv_configs.config.set_value("credential", "helper", "store")
+    nv_configs.config.write()
+    current = subprocess.run(
+        ["git", "config", "--global", "--get", "credential.helper"], capture_output=True, text=True
+    ).stdout.strip()
+    if current != "store":
+        raise Exception("### Failed to set git credential.helper=store in ~/.gitconfig")
+
+
 def SetupPatToken(nv_configs: NvConfigs) -> str:
     """Guide the user to create a GitHub Personal Access Token and configure git to use it."""
     print("""
@@ -197,7 +213,7 @@ def SetupPatToken(nv_configs: NvConfigs) -> str:
     os.chmod(git_credentials_file, 0o600)
 
     # Set git credential helper to store
-    os.system("git config --global credential.helper store")
+    EnsureCredentialHelper(nv_configs)
 
     print(f"### Token saved to {git_credentials_file} and credential helper configured.")
 
@@ -383,6 +399,8 @@ def main():
         if use_pat:
             if nv_configs.YesNo("Setup Personal Access Token (PAT) for GitHub?", def_input=True):
                 SetupPatToken(nv_configs)
+            elif os.path.exists(os.path.expanduser("~/.git-credentials")):
+                EnsureCredentialHelper(nv_configs)
         else:
             if not os.path.exists(os.path.expanduser(f"~/.ssh/{gitkeyname}")):
                 if nv_configs.YesNo(f"Create ssh key {gitkeyname}?", def_input=True):
